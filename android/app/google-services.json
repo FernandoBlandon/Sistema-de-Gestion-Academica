@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "888731580048",
+    "project_id": "sga-uvc",
+    "storage_bucket": "sga-uvc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:888731580048:android:9bd2856dc862b0d84b8a15",
+        "android_client_info": {
+          "package_name": "com.example.sga_uvc"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCgAwIjcxKtMgw4nT0RNocO5Wf67CQ0_1I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

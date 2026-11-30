@@ -1,0 +1,124 @@
+rules_version = '2';
+
+// Reglas de seguridad para el Sistema Integral de Gestión Académica (UVC).
+//
+// - Solo se permite acceso a las seis colecciones del proyecto.
+// - El acceso sin autenticación es TEMPORAL y vence en la fecha indicada en
+//   vigente(). Al terminar la evaluación cambie la fecha o reemplace todo por
+//   "allow read, write: if false;".
+// - Se validan tipos, rangos y estados para que un cliente no pueda guardar
+//   datos inconsistentes aunque omita las validaciones de Flutter.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function vigente() {
+      return request.time < timestamp.date(2027, 1, 31);
+    }
+
+    function d() {
+      return request.resource.data;
+    }
+
+    function textoNoVacio(campo) {
+      return d()[campo] is string && d()[campo].size() > 0;
+    }
+
+    function notaValida(campo, maximo) {
+      return d().get(campo, null) == null
+        || (d()[campo] is number && d()[campo] >= 0 && d()[campo] <= maximo);
+    }
+
+    // ------------------------------------------------------------ carreras
+    match /carreras/{id} {
+      allow read, delete: if vigente();
+      allow create, update: if vigente()
+        && textoNoVacio('codigo')
+        && textoNoVacio('nombre')
+        && d().duracionAnios is int && d().duracionAnios > 0
+        && d().activo is bool;
+    }
+
+    // --------------------------------------------------------- estudiantes
+    match /estudiantes/{id} {
+      allow read, delete: if vigente();
+      allow create, update: if vigente()
+        && textoNoVacio('numeroCuenta')
+        && textoNoVacio('nombres')
+        && textoNoVacio('apellidos')
+        && textoNoVacio('carreraId')
+        && d().correo.matches('.+@.+[.].+')
+        && d().fechaIngreso is timestamp
+        && d().activo is bool;
+    }
+
+    // --------------------------------------------------------- asignaturas
+    match /asignaturas/{id} {
+      allow read, delete: if vigente();
+      allow create, update: if vigente()
+        && textoNoVacio('codigo')
+        && textoNoVacio('nombre')
+        && textoNoVacio('carreraId')
+        && d().creditos is int && d().creditos > 0
+        && d().nivel is int && d().nivel > 0;
+    }
+
+    // ----------------------------------------------------------- secciones
+    match /secciones/{id} {
+      allow read, delete: if vigente();
+      allow create: if vigente() && seccionValida();
+      // Una sección finalizada ya no puede modificarse.
+      allow update: if vigente() && seccionValida()
+        && resource.data.estado != 'finalizada';
+
+      function seccionValida() {
+        return textoNoVacio('codigo')
+          && textoNoVacio('asignaturaId')
+          && d().cupoMaximo is int && d().cupoMaximo >= 1 && d().cupoMaximo <= 50
+          && d().cupoDisponible is int && d().cupoDisponible >= 0
+          && d().cupoDisponible <= d().cupoMaximo
+          && d().dias is list && d().dias.size() > 0
+          && d().estado in ['abierta', 'cerrada', 'finalizada'];
+      }
+    }
+
+    // ---------------------------------------------------------- matriculas
+    match /matriculas/{id} {
+      allow read, delete: if vigente();
+      allow create: if vigente()
+        && textoNoVacio('estudianteId')
+        && textoNoVacio('seccionId')
+        && textoNoVacio('asignaturaId')
+        && textoNoVacio('periodo')
+        && d().fechaMatricula is timestamp
+        && d().estado in ['matriculada', 'retirada', 'finalizada'];
+      // Solo se actualizan matrículas activas (retiro o finalización) y los
+      // campos de referencia nunca cambian.
+      allow update: if vigente()
+        && resource.data.estado == 'matriculada'
+        && d().estado in ['matriculada', 'retirada', 'finalizada']
+        && d().estudianteId == resource.data.estudianteId
+        && d().seccionId == resource.data.seccionId
+        && d().asignaturaId == resource.data.asignaturaId
+        && d().periodo == resource.data.periodo;
+    }
+
+    // ------------------------------------------------------ calificaciones
+    match /calificaciones/{id} {
+      allow read, delete: if vigente();
+      allow create, update: if vigente()
+        && d().matriculaId == id        // uno a uno con la matrícula
+        && textoNoVacio('estudianteId')
+        && textoNoVacio('seccionId')
+        && notaValida('parcial1', 30)
+        && notaValida('parcial2', 30)
+        && notaValida('parcial3', 40)
+        && notaValida('notaFinal', 100)
+        && d().resultado in ['pendiente', 'aprobado', 'reprobado'];
+    }
+
+    // Cualquier otra ruta queda bloqueada.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
