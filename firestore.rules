@@ -59,7 +59,8 @@ service cloud.firestore {
         && textoNoVacio('nombre')
         && textoNoVacio('carreraId')
         && d().creditos is int && d().creditos > 0
-        && d().nivel is int && d().nivel > 0;
+        && d().nivel is int && d().nivel > 0
+        && d().activo is bool;
     }
 
     // ----------------------------------------------------------- secciones
@@ -68,7 +69,9 @@ service cloud.firestore {
       allow create: if vigente() && seccionValida();
       // Una sección finalizada ya no puede modificarse.
       allow update: if vigente() && seccionValida()
-        && resource.data.estado != 'finalizada';
+        && resource.data.estado != 'finalizada'
+        // Solo una sección cerrada puede pasar a finalizada.
+        && (d().estado != 'finalizada' || resource.data.estado == 'cerrada');
 
       function seccionValida() {
         return textoNoVacio('codigo')
@@ -105,8 +108,18 @@ service cloud.firestore {
     // ------------------------------------------------------ calificaciones
     match /calificaciones/{id} {
       allow read, delete: if vigente();
-      allow create, update: if vigente()
-        && d().matriculaId == id        // uno a uno con la matrícula
+      allow create: if vigente() && calificacionValida();
+      // Las notas solo cambian mientras la matrícula está activa. Si únicamente
+      // cambian la fecha u observaciones (retiro, finalización) no se usa get(),
+      // para no superar el límite de lecturas de las reglas en una transacción.
+      allow update: if vigente() && calificacionValida()
+        && (request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['fechaActualizacion', 'observaciones'])
+            || get(/databases/$(database)/documents/matriculas/$(id)).data.estado
+              == 'matriculada');
+
+      function calificacionValida() {
+        return d().matriculaId == id    // uno a uno con la matrícula
         && textoNoVacio('estudianteId')
         && textoNoVacio('seccionId')
         && notaValida('parcial1', 30)
@@ -114,6 +127,7 @@ service cloud.firestore {
         && notaValida('parcial3', 40)
         && notaValida('notaFinal', 100)
         && d().resultado in ['pendiente', 'aprobado', 'reprobado'];
+      }
     }
 
     // Cualquier otra ruta queda bloqueada.
